@@ -500,20 +500,28 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
                 traslapan(e.hora_inicio, e.hora_fin, b.hora_inicio, b.hora_fin)
             );
             if (items.length === 0) return null;
-            return items.map((e) =>
-              recurso === 'aula'
-                ? {
-                    mat: e.materia_nombre,
-                    subs: [
-                      `Sección ${e.seccion_nombre} (${labelLapso(e.trimestre, e.tipo_proyeccion)})`,
-                      nomProf(e),
-                    ],
-                  }
-                : {
-                    mat: e.materia_nombre,
-                    subs: [`Sección ${e.seccion_nombre}`, e.aula_nombre],
-                  }
-            );
+            // Orden determinista por texto: cada bloque horario es una entry
+            // distinta y llegan en orden arbitrario; si el orden cambia de una
+            // fila a otra la firma de la celda difiere y fusionesDe no une
+            // verticalmente las clases que continúan (se repiten por fila).
+            return items
+              .map((e) =>
+                recurso === 'aula'
+                  ? {
+                      mat: e.materia_nombre,
+                      subs: [
+                        `Sección ${e.seccion_nombre} (${labelLapso(e.trimestre, e.tipo_proyeccion)})`,
+                        nomProf(e),
+                      ],
+                    }
+                  : {
+                      mat: e.materia_nombre,
+                      subs: [`Sección ${e.seccion_nombre}`, e.aula_nombre],
+                    }
+              )
+              .sort((a, b) =>
+                `${a.mat}|${a.subs.join('|')}`.localeCompare(`${b.mat}|${b.subs.join('|')}`)
+              );
           }),
         });
       }
@@ -673,6 +681,32 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
         }
         fila++;
 
+        // Alturas adaptativas por fila (en líneas de texto): una celda con
+        // varias clases simultáneas (lapsos superpuestos) o nombres largos no
+        // cabe en los 42pt fijos y el texto se recorta/desborda sobre las
+        // filas vecinas. Se estiman las líneas envueltas de cada celda (~24
+        // caracteres por línea en columnas de ancho 26) y se reparten EN TODAS
+        // las filas que cubre el merge vertical — si se asignan solo a la
+        // fila ancla, las demás filas del merge quedan bajas y el alto total
+        // no alcanza.
+        const alturas: number[] = h.filas.map(() => 3); // 3 líneas ≈ los 42pt de siempre
+        h.filas.forEach((f, fi) => {
+          if (f.kind !== 'bloque') return;
+          f.celdas.forEach((celda, i) => {
+            if (!celda || celda.length === 0 || h.cubiertas.has(`${fi}:${i}`)) return;
+            let lineas = 0;
+            celda.forEach((x, xi) => {
+              if (xi > 0) lineas += 1; // separador '— — —'
+              lineas += Math.max(1, Math.ceil(x.mat.length / 24));
+              for (const s of x.subs) lineas += Math.max(1, Math.ceil(s.length / 24));
+            });
+            const sp = h.spans.get(`${fi}:${i}`) ?? 1;
+            const porFila = Math.ceil(lineas / sp);
+            for (let k = fi; k < fi + sp && k < alturas.length; k++)
+              alturas[k] = Math.max(alturas[k], porFila);
+          });
+        });
+
         h.filas.forEach((f, fi) => {
           const r = ws.getRow(fila);
           if (f.kind === 'sep' || f.kind === 'rec') {
@@ -698,7 +732,7 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
                 c.alignment = { vertical: 'middle' };
               }
             });
-            r.height = 42;
+            r.height = Math.max(42, alturas[fi] * 14 + 2);
           }
           for (let c = 1; c <= cols; c++) r.getCell(c).border = borde;
           fila++;
