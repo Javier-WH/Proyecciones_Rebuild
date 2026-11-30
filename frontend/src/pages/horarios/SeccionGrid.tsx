@@ -1564,25 +1564,44 @@ const Celda: React.FC<{
 // ClaseCard normal). Borde punteado y fondo oscuro para distinguirla; es
 // pointer-events-none (lo pone el contenedor) para no estorbar drag&drop.
 // Se estira sobre todas las filas que ocupa la clase, como una tarjeta real.
-const ClaseFantasma: React.FC<{ entry: HorarioEntry; fin?: string; usa12h?: boolean }> = ({ entry, fin, usa12h }) => (
-  <div
-    className={`h-full w-full rounded-md border border-dashed px-1.5 py-1 flex flex-col justify-center overflow-hidden ${colorMateria(
-      entry.materia_id
-    )}`}
-    style={{ backgroundColor: 'var(--color-fantasma-bg)' }}
-    title={`${entry.materia_nombre} · ${entry.seccion_nombre} · ${entry.aula_codigo} · ${fmtHoraCfg(entry.hora_inicio, usa12h)}–${fmtHoraCfg(fin ?? entry.hora_fin, usa12h)}`}
-  >
-    <div className="text-[10px] font-bold leading-tight line-clamp-2">
-      {entry.materia_nombre}
+const ClaseFantasma: React.FC<{ entry: HorarioEntry; fin?: string; usa12h?: boolean }> = ({ entry, fin, usa12h }) => {
+  const { colorDePnf, catalogo } = usePnfColors();
+  const pnfColor = colorDePnf(entry.pnf_saga_id);
+  const pnfNombre = catalogo.find((c) => c.id === entry.pnf_saga_id)?.nombre ?? 'PNF';
+  const horario = `${fmtHoraCfg(entry.hora_inicio, usa12h)}–${fmtHoraCfg(fin ?? entry.hora_fin, usa12h)}`;
+  // Trayecto abreviado ('Trayecto IV' → 'T. IV'), igual que en ClaseCard,
+  // para que la línea combinada no se trunque enseguida en celdas angostas.
+  const trayecto = entry.trayecto_nombre
+    ? entry.trayecto_nombre.replace(/^\s*trayecto\s*/i, 'T. ').replace(/\s+/g, ' ')
+    : '';
+  const detalle = [entry.seccion_nombre, trayecto, entry.turno_nombre].filter(Boolean).join(' · ');
+  const aulaHora = `${entry.aula_codigo} · ${horario}`;
+  return (
+    <div
+      className={`h-full w-full rounded-md border border-dashed px-1.5 py-1 flex flex-col justify-center overflow-hidden ${colorMateria(
+        entry.materia_id
+      )}`}
+      style={{ backgroundColor: 'var(--color-fantasma-bg)' }}
+      title={`${pnfNombre}\n${entry.materia_nombre}\n${[entry.seccion_nombre, entry.trayecto_nombre, entry.turno_nombre, entry.aula_codigo].filter(Boolean).join(' · ')}\n${horario}`}
+    >
+      <div className="text-[10px] font-bold leading-tight flex items-start gap-1">
+        {pnfColor && (
+          <span
+            className="w-2 h-2 rounded-full shrink-0 mt-[2px] ring-1 ring-white/20"
+            style={{ backgroundColor: pnfColor }}
+          />
+        )}
+        <span className="line-clamp-2 min-w-0">{entry.materia_nombre}</span>
+      </div>
+      <div className="text-[9px] opacity-80 leading-tight truncate mt-0.5" title={detalle}>
+        {detalle}
+      </div>
+      <div className="text-[9px] opacity-80 leading-tight truncate" title={aulaHora}>
+        {aulaHora}
+      </div>
     </div>
-    <div className="text-[9px] opacity-80 leading-tight truncate mt-0.5">
-      {entry.seccion_nombre} · {entry.aula_codigo}
-    </div>
-    <div className="text-[9px] opacity-80 leading-tight truncate">
-      {fmtHoraCfg(entry.hora_inicio, usa12h)}–{fmtHoraCfg(fin ?? entry.hora_fin, usa12h)}
-    </div>
-  </div>
-);
+  );
+};
 
 const EntryChip: React.FC<{
   entry: HorarioEntry;
