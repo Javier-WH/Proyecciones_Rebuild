@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { useModalUx } from '../hooks/useModalUx.js';
+import { usePnfColors } from '../context/PnfColorContext.js';
 import { imprimirHtml } from '../utils/print.js';
 import { logoDataUri, logoBase64 } from '../utils/logo.js';
 import { getEncabezado, saveEncabezado } from '../utils/plantillas.js';
@@ -265,6 +266,15 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
   const [encabezadoTab, setEncabezadoTab] = useState<TipoEncabezado>('seccion');
   // Evita guardar la plantilla por defecto sobre la de BD antes de cargarla
   const encabezadoListo = useRef(false);
+
+  // Nombre completo del PNF por saga_id — las celdas de las agendas de aulas
+  // y profesores identifican cada clase con "P.N.F. … · T. …".
+  const { catalogo: catalogoPnf } = usePnfColors();
+  const pnfNomPorId = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const p of catalogoPnf) m.set(p.id, p.nombre);
+    return m;
+  }, [catalogoPnf]);
 
   // Al abrir el modal se cargan las tres plantillas de BD; 'horarios' queda
   // como respaldo heredado por si existía una plantilla única anterior.
@@ -558,20 +568,37 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
             // fila a otra la firma de la celda difiere y fusionesDe no une
             // verticalmente las clases que continúan (se repiten por fila).
             return items
-              .map((e) =>
-                recurso === 'aula'
-                  ? {
-                      mat: e.materia_nombre,
-                      subs: [
-                        `Sección ${e.seccion_nombre} (${labelLapso(e.trimestre, e.tipo_proyeccion)})`,
-                        nomProf(e),
-                      ],
-                    }
-                  : {
-                      mat: e.materia_nombre,
-                      subs: [`Sección ${e.seccion_nombre}`, e.aula_nombre],
-                    }
-              )
+              .map((e) => {
+                // PNF completo + trayecto abreviado identifican la cohorte de
+                // la clase — en un aula/profesor se mezclan varios programas.
+                const pnfNom = e.pnf_saga_id != null ? pnfNomPorId.get(e.pnf_saga_id) : undefined;
+                const trayAbrev = e.trayecto_nombre
+                  ? e.trayecto_nombre.replace(/^\s*trayecto\s*/i, 'T. ').replace(/\s+/g, ' ')
+                  : null;
+                const pnfTray = [pnfNom, trayAbrev].filter(Boolean).join(' · ');
+                const cab = pnfTray ? [pnfTray] : [];
+                if (recurso === 'aula')
+                  return {
+                    mat: e.materia_nombre,
+                    subs: [
+                      ...cab,
+                      `Sección ${e.seccion_nombre} (${labelLapso(e.trimestre, e.tipo_proyeccion)})`,
+                      nomProf(e),
+                    ],
+                  };
+                // Profesor: materia / PNF / trayecto - sección / aula
+                const traySec = [trayAbrev, `Sección ${e.seccion_nombre}`]
+                  .filter(Boolean)
+                  .join(' - ');
+                return {
+                  mat: e.materia_nombre,
+                  subs: [
+                    ...(pnfNom ? [pnfNom] : []),
+                    traySec,
+                    e.aula_nombre,
+                  ],
+                };
+              })
               .sort((a, b) =>
                 `${a.mat}|${a.subs.join('|')}`.localeCompare(`${b.mat}|${b.subs.join('|')}`)
               );
