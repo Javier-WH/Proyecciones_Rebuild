@@ -108,6 +108,48 @@ const fusionesDe = (filas: FilaRep[], nDias: number) => {
   return { spans, cubiertas };
 };
 
+// Estima las líneas de texto que ocupa una celda: materia + líneas
+// secundarias (con envoltura según `cpl` caracteres por línea) más una
+// línea por cada separador entre clases simultáneas.
+const lineasCeldaRep = (celda: CeldaRep[], cpl: number): number => {
+  let lineas = 0;
+  celda.forEach((x, xi) => {
+    if (xi > 0) lineas += 1; // separador '— — —'
+    lineas += Math.max(1, Math.ceil(x.mat.length / cpl));
+    for (const s of x.subs) lineas += Math.max(1, Math.ceil(s.length / cpl));
+  });
+  return lineas;
+};
+
+// Altura de cada fila en líneas de texto, UNIFORME para toda la hoja: las
+// filas de una sola clase marcan la altura base y todas las demás la
+// adoptan; solo las filas con varias clases simultáneas (conflictos de
+// lapsos superpuestos) pueden crecer por encima de ella si lo necesitan.
+// El contenido de una celda fusionada verticalmente se reparte entre todas
+// las filas que cubre — si se asignara solo a la fila ancla, las demás
+// quedarían bajas y el alto total no alcanzaría.
+const alturasUniformes = (h: HojaRep, cpl: number): number[] => {
+  const alturas: number[] = h.filas.map(() => 3); // 3 líneas ≈ una clase simple
+  h.filas.forEach((f, fi) => {
+    if (f.kind !== 'bloque') return;
+    f.celdas.forEach((celda, i) => {
+      if (!celda || celda.length === 0 || h.cubiertas.has(`${fi}:${i}`)) return;
+      const lineas = lineasCeldaRep(celda, cpl);
+      const sp = h.spans.get(`${fi}:${i}`) ?? 1;
+      const porFila = Math.ceil(lineas / sp);
+      for (let k = fi; k < fi + sp && k < alturas.length; k++)
+        alturas[k] = Math.max(alturas[k], porFila);
+    });
+  });
+  let base = 3;
+  h.filas.forEach((f, fi) => {
+    if (f.kind !== 'bloque') return;
+    const multi = f.celdas.some((c) => (c?.length ?? 0) > 1);
+    if (!multi) base = Math.max(base, alturas[fi]);
+  });
+  return alturas.map((a) => Math.max(base, a));
+};
+
 interface GrupoLapso {
   tipo: string;
   n: number;
@@ -153,6 +195,17 @@ const ordenTurno = (nombre: string): number => {
 };
 
 const esDiurno = (nombre: string): boolean => normNombre(nombre).includes('DIURN');
+
+// Rango horario de una fila del reporte. En formato 12h va compacto en una
+// sola línea: un solo meridiano cuando inicio y fin comparten AM/PM
+// ('7:00-7:45 AM'); ambos solo cuando el rango cruza el mediodía
+// ('11:45 AM-1:00 PM'). Apilar ambos en dos líneas inflaba las filas.
+const fmtRangoHora = (inicio: string, fin: string, usa12?: boolean): string => {
+  if (!usa12) return `${fmtHoraCfg(inicio)}-${fmtHoraCfg(fin)}`;
+  const hi = fmtHoraCfg(inicio, true);
+  const hf = fmtHoraCfg(fin, true);
+  return hi.slice(-2) === hf.slice(-2) ? `${hi.slice(0, -3)}-${hf}` : `${hi}-${hf}`;
+};
 
 // Encabezado por defecto — hay una plantilla independiente por tipo de
 // hoja (sección / aula / profesor) editable en la pestaña "Encabezado".
@@ -433,7 +486,7 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
       if (e.seccion_id === s.seccion_id) porCelda.set(`${e.bloque_id}:${e.dia_semana}`, e);
     }
     const filas: FilaRep[] = (turno?.bloques ?? []).map((b) => {
-      const hora = `${fmtHoraCfg(b.hora_inicio, formato12)}-${fmtHoraCfg(b.hora_fin, formato12)}`;
+      const hora = fmtRangoHora(b.hora_inicio, b.hora_fin, formato12);
       if (b.es_receso) return { kind: 'rec', texto: `${hora}  ·  RECESO` };
       return {
         kind: 'bloque',
@@ -485,7 +538,7 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
     for (const banda of bandas) {
       filas.push({ kind: 'sep', texto: banda.nombre.toUpperCase() });
       for (const b of banda.bloques) {
-        const hora = `${fmtHoraCfg(b.hora_inicio, formato12)}-${fmtHoraCfg(b.hora_fin, formato12)}`;
+        const hora = fmtRangoHora(b.hora_inicio, b.hora_fin, formato12);
         if (b.es_receso) {
           filas.push({ kind: 'rec', texto: `${hora}  ·  RECESO` });
           continue;
@@ -656,7 +709,8 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
           ext: { width: 127, height: 60 },
         });
         const cols = 1 + h.dias.length;
-        ws.columns = [{ width: 14 }, ...h.dias.map(() => ({ width: 26 }))];
+        // En 12h el rango compacto ('10:15-11:00 AM') necesita un poco más de ancho
+        ws.columns = [{ width: formato12 ? 15.5 : 14 }, ...h.dias.map(() => ({ width: 26 }))];
 
         h.lineas.forEach((linea, i) => {
           const r = ws.getRow(i + 1);
@@ -681,31 +735,11 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
         }
         fila++;
 
-        // Alturas adaptativas por fila (en líneas de texto): una celda con
-        // varias clases simultáneas (lapsos superpuestos) o nombres largos no
-        // cabe en los 42pt fijos y el texto se recorta/desborda sobre las
-        // filas vecinas. Se estiman las líneas envueltas de cada celda (~24
-        // caracteres por línea en columnas de ancho 26) y se reparten EN TODAS
-        // las filas que cubre el merge vertical — si se asignan solo a la
-        // fila ancla, las demás filas del merge quedan bajas y el alto total
-        // no alcanza.
-        const alturas: number[] = h.filas.map(() => 3); // 3 líneas ≈ los 42pt de siempre
-        h.filas.forEach((f, fi) => {
-          if (f.kind !== 'bloque') return;
-          f.celdas.forEach((celda, i) => {
-            if (!celda || celda.length === 0 || h.cubiertas.has(`${fi}:${i}`)) return;
-            let lineas = 0;
-            celda.forEach((x, xi) => {
-              if (xi > 0) lineas += 1; // separador '— — —'
-              lineas += Math.max(1, Math.ceil(x.mat.length / 24));
-              for (const s of x.subs) lineas += Math.max(1, Math.ceil(s.length / 24));
-            });
-            const sp = h.spans.get(`${fi}:${i}`) ?? 1;
-            const porFila = Math.ceil(lineas / sp);
-            for (let k = fi; k < fi + sp && k < alturas.length; k++)
-              alturas[k] = Math.max(alturas[k], porFila);
-          });
-        });
+        // Altura uniforme por hoja, compacta: texto de las clases a 9pt
+        // (~28 caracteres por línea en columnas de ancho 26), así las filas
+        // quedan del mismo alto ocupando el mínimo espacio posible; solo las
+        // de conflictos multi-clase crecen si lo necesitan.
+        const alturas = alturasUniformes(h, 28);
 
         h.filas.forEach((f, fi) => {
           const r = ws.getRow(fila);
@@ -717,14 +751,15 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
             c.alignment = { horizontal: 'center', vertical: 'middle' };
             if (f.kind === 'sep') c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEEEEE' } };
           } else {
-            // En formato 12h el rango con AM/PM no cabe en la columna: se apila en dos líneas
-            r.getCell(1).value = formato12 ? f.hora.replace('-', '\n') : f.hora;
+            r.getCell(1).value = f.hora;
+            r.getCell(1).font = { size: 9 };
             r.getCell(1).alignment = { horizontal: 'center', vertical: 'middle', wrapText: formato12 };
             f.celdas.forEach((celda, i) => {
               const c = r.getCell(2 + i);
               if (h.cubiertas.has(`${fi}:${i}`)) return; // absorbida por el merge de arriba
               if (celda && celda.length > 0) {
                 c.value = celda.map((x) => `${x.mat}\n${x.subs.join('\n')}`).join('\n— — —\n');
+                c.font = { size: 9 };
                 c.alignment = { wrapText: true, vertical: 'middle' };
                 const sp = h.spans.get(`${fi}:${i}`);
                 if (sp && sp > 1) ws.mergeCells(fila, 2 + i, fila + sp - 1, 2 + i);
@@ -732,7 +767,7 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
                 c.alignment = { vertical: 'middle' };
               }
             });
-            r.height = Math.max(42, alturas[fi] * 14 + 2);
+            r.height = alturas[fi] * 12 + 3;
           }
           for (let c = 1; c <= cols; c++) r.getCell(c).border = borde;
           fila++;
@@ -764,7 +799,7 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
           orientation: 'landscape',
           fitToPage: true,
           fitToWidth: 1,
-          fitToHeight: 0,
+          fitToHeight: 1,
         } as ExcelJS.PageSetup;
       }
 
@@ -793,6 +828,11 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
     const seccionesHtml = hojas
       .map((h) => {
         const encabezado = h.lineas.map((l) => `<div class="hline">${escapeHtml(l)}</div>`).join('');
+        // Altura uniforme por hoja (~30 caracteres por línea en las columnas
+        // anchas de impresión): sin ella cada fila crece según su contenido
+        // y la grilla se ve despareja. La altura actúa como mínimo — el
+        // contenido que la supere (estimación conservadora) expande su fila.
+        const alturas = alturasUniformes(h, 30);
         const filas = h.filas
           .map((f, fi) => {
             if (f.kind === 'sep')
@@ -815,11 +855,26 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
                   : `<td${rs}></td>`;
               })
               .join('');
-            // En formato 12h el rango con AM/PM desborda la columna: se apila en dos líneas
-            const horaHtml = formato12 ? escapeHtml(f.hora).replace('-', '<br/>') : escapeHtml(f.hora);
-            return `<tr><td class="hora">${horaHtml}</td>${tds}</tr>`;
+            const horaHtml = escapeHtml(f.hora);
+            // ~9pt por línea de 8pt con interlineado 1.15 + padding compacto
+            const alto = Math.round(alturas[fi] * 9 + 4);
+            return `<tr style="height:${alto}pt"><td class="hora">${horaHtml}</td>${tds}</tr>`;
           })
           .join('');
+        // Escala para que la hoja quepa en una sola página carta horizontal:
+        // 612pt de alto menos márgenes de 1.2cm (~34pt c/u) y un ~3% de
+        // seguridad por redondeos de paginación del navegador → 528pt útiles.
+        // Las filas de bloque tienen altura explícita, así que la estimación
+        // es fiable; sep/receso ~14pt y el thead ~17pt.
+        let altoContenido = Math.max(h.lineas.length * 12.2, 41.5) + 7.5 + 17;
+        h.filas.forEach((f, fi) => {
+          altoContenido += f.kind === 'bloque' ? alturas[fi] * 9 + 4 : 14;
+        });
+        if (h.leyenda && h.leyenda.length > 0) {
+          const itemsLey = h.leyenda.reduce((n, g) => n + g.items.length + 1, 0);
+          altoContenido += Math.ceil(itemsLey / 3) * 8.5 + 8;
+        }
+        const zoom = Math.max(0.5, Math.min(1, Math.floor((528 / altoContenido) * 100) / 100));
         const thDias = h.dias.map((d) => `<th>${escapeHtml(DIAS_NOMBRES[d])}</th>`).join('');
         const leyendaHtml =
           h.leyenda && h.leyenda.length > 0
@@ -834,7 +889,7 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
                 )
                 .join('')}</div>`
             : '';
-        return `<section class="hoja"><img class="logo" src="${logo}" alt="">${encabezado}
+        return `<section class="hoja"${zoom < 1 ? ` style="zoom:${zoom}"` : ''}><img class="logo" src="${logo}" alt="">${encabezado}
 <table><thead><tr><th>Hora</th>${thDias}</tr></thead><tbody>${filas}</tbody></table>${leyendaHtml}</section>`;
       })
       .join('\n');
@@ -848,8 +903,8 @@ body { font-family: Calibri, Arial, sans-serif; font-size: 9pt; color: #000; }
 img.logo { position: absolute; left: 0; top: 0; height: 1.46cm; }
 .hline { text-align: center; font-weight: bold; line-height: 1.35; }
 table { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; }
-th, td { border: 1px solid #000; padding: 3px 4px; font-size: 8pt; vertical-align: top; overflow-wrap: break-word; }
-th:first-child { width: 64px; }
+th, td { border: 1px solid #000; padding: 2px 3px; font-size: 8pt; vertical-align: top; overflow-wrap: break-word; line-height: 1.15; }
+th:first-child { width: ${formato12 ? 78 : 64}px; }
 th { text-align: center; vertical-align: middle; font-weight: bold; }
 td.hora { text-align: center; vertical-align: middle; font-size: 7.5pt; white-space: nowrap; }
 td.receso { text-align: center; font-weight: bold; letter-spacing: 0.3em; color: #666; font-size: 7.5pt; }
