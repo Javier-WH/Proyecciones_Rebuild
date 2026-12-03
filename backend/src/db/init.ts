@@ -342,6 +342,33 @@ export async function initializeDatabase() {
     console.log('✅ Tipos de contrato base creados (Tiempo Completo, Medio Tiempo, Tiempo Convencional)');
   }
 
+  // 9a-bis. Títulos académicos del profesor. El nombre completo se usa para
+  // gestionar el catálogo; la abreviatura acompaña al nombre en horarios/reportes.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS titulos_academicos (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      nombre VARCHAR(100) NOT NULL UNIQUE,
+      abreviatura VARCHAR(20) NOT NULL,
+      activo TINYINT(1) DEFAULT 1,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
+  // Sembrar títulos comunes solo si el catálogo está vacío (editables desde la app)
+  const [existingTitulos] = await db.query<any[]>('SELECT id FROM titulos_academicos LIMIT 1');
+  if (existingTitulos.length === 0) {
+    await db.query(
+      `INSERT INTO titulos_academicos (nombre, abreviatura) VALUES
+       ('Ingeniero', 'Ing.'),
+       ('Licenciado', 'Lic.'),
+       ('Magíster', 'MSc.'),
+       ('Doctor', 'Dr.'),
+       ('Especialista', 'Esp.')`
+    );
+    console.log('✅ Títulos académicos base creados (Ingeniero, Licenciado, Magíster, Doctor, Especialista)');
+  }
+
   // 9b. Tabla de Profesores (sincronizada con SAGA por cedula / saga_id)
   // origen = 'SAGA' proviene de la API externa; 'LOCAL' fue inscrito solo en la app.
   await db.query(`
@@ -358,6 +385,7 @@ export async function initializeDatabase() {
       pnf_saga_id INT NULL,
       pnf_nombre VARCHAR(255) NOT NULL DEFAULT '',
       tipo_contrato_id INT NULL,
+      titulo_id INT NULL,
       foto_url VARCHAR(255) NULL,
       origen ENUM('SAGA', 'LOCAL') NOT NULL DEFAULT 'LOCAL',
       es_placeholder TINYINT(1) NOT NULL DEFAULT 0,
@@ -366,12 +394,54 @@ export async function initializeDatabase() {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       FOREIGN KEY (tipo_contrato_id) REFERENCES tipos_contrato(id) ON DELETE SET NULL,
+      CONSTRAINT fk_profesores_titulo FOREIGN KEY (titulo_id) REFERENCES titulos_academicos(id) ON DELETE SET NULL,
       INDEX idx_cedula (cedula),
       INDEX idx_saga_id (saga_id),
       INDEX idx_pnf (pnf_saga_id),
+      INDEX idx_titulo (titulo_id),
       INDEX idx_activo (activo)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
+
+  // Migración idempotente y no destructiva: vínculo opcional del profesor con
+  // su título académico. Las instalaciones viejas reciben la columna en NULL;
+  // no se toca ninguna fila existente.
+  const [existeTituloId] = await db.query<any[]>(
+    `SELECT COUNT(*) AS total FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'profesores' AND COLUMN_NAME = 'titulo_id'`,
+    [env.DB_NAME]
+  );
+  if (existeTituloId[0].total === 0) {
+    await db.query(
+      'ALTER TABLE profesores ADD COLUMN titulo_id INT NULL AFTER tipo_contrato_id'
+    );
+    console.log("✅ Columna 'titulo_id' agregada a la tabla profesores");
+  }
+
+  const [existeIdxTitulo] = await db.query<any[]>(
+    `SELECT COUNT(*) AS total FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'profesores' AND INDEX_NAME = 'idx_titulo'`,
+    [env.DB_NAME]
+  );
+  if (existeIdxTitulo[0].total === 0) {
+    await db.query('ALTER TABLE profesores ADD INDEX idx_titulo (titulo_id)');
+    console.log("✅ Índice 'idx_titulo' agregado a la tabla profesores");
+  }
+
+  const [existeFkTitulo] = await db.query<any[]>(
+    `SELECT COUNT(*) AS total FROM information_schema.KEY_COLUMN_USAGE
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'profesores' AND COLUMN_NAME = 'titulo_id'
+       AND REFERENCED_TABLE_NAME = 'titulos_academicos' AND REFERENCED_COLUMN_NAME = 'id'`,
+    [env.DB_NAME]
+  );
+  if (existeFkTitulo[0].total === 0) {
+    await db.query(
+      `ALTER TABLE profesores
+       ADD CONSTRAINT fk_profesores_titulo
+       FOREIGN KEY (titulo_id) REFERENCES titulos_academicos(id) ON DELETE SET NULL`
+    );
+    console.log("✅ Clave foránea 'fk_profesores_titulo' agregada a la tabla profesores");
+  }
 
   // Migración idempotente: marca al profesor como sustituto/placeholder
   // (registro provisional que ocupa una asignación hasta contratar al real).

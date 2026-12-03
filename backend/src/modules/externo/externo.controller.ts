@@ -37,8 +37,11 @@ export async function horarioProfesorHandler(request: FastifyRequest, reply: Fas
 
   try {
     const profes = await query<any[]>(
-      `SELECT id, cedula, nombres, apellidos, pnf_nombre, activo
-       FROM profesores WHERE cedula = ? LIMIT 1`,
+      `SELECT p.id, p.cedula, p.nombres, p.apellidos, p.pnf_nombre, p.activo,
+              ta.nombre AS titulo_nombre, ta.abreviatura AS titulo_abreviatura
+       FROM profesores p
+       LEFT JOIN titulos_academicos ta ON ta.id = p.titulo_id
+       WHERE p.cedula = ? LIMIT 1`,
       [cedula.trim()]
     );
     if (profes.length === 0 || !profes[0].activo) {
@@ -118,6 +121,8 @@ export async function horarioProfesorHandler(request: FastifyRequest, reply: Fas
           nombres: profesor.nombres,
           apellidos: profesor.apellidos,
           pnf_nombre: profesor.pnf_nombre ?? null,
+          titulo_nombre: profesor.titulo_nombre ?? null,
+          titulo_abreviatura: profesor.titulo_abreviatura ?? null,
         },
         periodo: periodoCodigo,
         clases,

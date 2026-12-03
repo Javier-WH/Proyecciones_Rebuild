@@ -18,7 +18,14 @@ interface ProfesorBody {
   pnf_saga_id?: number | null;
   pnf_nombre?: string;
   tipo_contrato_id?: number | null;
+  titulo_id?: number | null;
   es_placeholder?: boolean;
+}
+
+interface TituloAcademicoBody {
+  nombre?: string;
+  abreviatura?: string;
+  activo?: boolean;
 }
 
 interface TipoContratoBody {
@@ -62,6 +69,22 @@ function normalizeSexo(raw: any): string | null {
   if (s.startsWith('F')) return 'F';
   if (s.startsWith('M')) return 'M';
   return s.charAt(0);
+}
+
+// NULL/undefined = sin título. Cualquier otro valor debe ser un entero positivo
+// existente en el catálogo. No se exige activo: un profesor puede conservar un
+// título desactivado que ya tenía asignado.
+async function validarTituloId(raw: any): Promise<{ ok: boolean; id: number | null; message?: string }> {
+  if (raw == null) return { ok: true, id: null };
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) {
+    return { ok: false, id: null, message: 'El título académico seleccionado no es válido.' };
+  }
+  const rows = await query<any[]>('SELECT id FROM titulos_academicos WHERE id = ? LIMIT 1', [id]);
+  if (rows.length === 0) {
+    return { ok: false, id: null, message: 'El título académico seleccionado no existe.' };
+  }
+  return { ok: true, id };
 }
 
 // Resuelve el nombre de un PNF: primero en la tabla local `pnf`, luego en SAGA.
@@ -140,9 +163,11 @@ export async function listProfesoresHandler(request: FastifyRequest, reply: Fast
 
   try {
     let sql = `
-      SELECT p.*, tc.nombre AS tipo_contrato_nombre, tc.horas_semanales AS tipo_contrato_horas
+      SELECT p.*, tc.nombre AS tipo_contrato_nombre, tc.horas_semanales AS tipo_contrato_horas,
+             ta.nombre AS titulo_nombre, ta.abreviatura AS titulo_abreviatura
       FROM profesores p
       LEFT JOIN tipos_contrato tc ON p.tipo_contrato_id = tc.id
+      LEFT JOIN titulos_academicos ta ON ta.id = p.titulo_id
     `;
     const params: any[] = [];
     const conditions: string[] = [];
@@ -180,9 +205,11 @@ export async function getProfesorHandler(request: FastifyRequest, reply: Fastify
 
   try {
     const rows = await query<any[]>(
-      `SELECT p.*, tc.nombre AS tipo_contrato_nombre, tc.horas_semanales AS tipo_contrato_horas
+      `SELECT p.*, tc.nombre AS tipo_contrato_nombre, tc.horas_semanales AS tipo_contrato_horas,
+              ta.nombre AS titulo_nombre, ta.abreviatura AS titulo_abreviatura
        FROM profesores p
        LEFT JOIN tipos_contrato tc ON p.tipo_contrato_id = tc.id
+       LEFT JOIN titulos_academicos ta ON ta.id = p.titulo_id
        WHERE p.id = ? LIMIT 1`,
       [id]
     );
@@ -227,11 +254,15 @@ export async function createProfesorHandler(request: FastifyRequest, reply: Fast
     }
     const pnfSagaId = user.role === 'ADMINISTRADOR' ? pnfPedido : body.pnf_saga_id || null;
     const pnfNombre = body.pnf_nombre?.trim() || (await resolvePnfNombre(pnfSagaId ? Number(pnfSagaId) : null));
+    const titulo = await validarTituloId(body.titulo_id);
+    if (!titulo.ok) {
+      return reply.status(400).send({ success: false, message: titulo.message });
+    }
 
     const insert: any = await query(
       `INSERT INTO profesores
-       (cedula, nombres, apellidos, nacionalidad, sexo, email, telefono, pnf_saga_id, pnf_nombre, tipo_contrato_id, origen, es_placeholder, activo)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'LOCAL', ?, 1)`,
+       (cedula, nombres, apellidos, nacionalidad, sexo, email, telefono, pnf_saga_id, pnf_nombre, tipo_contrato_id, titulo_id, origen, es_placeholder, activo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'LOCAL', ?, 1)`,
       [
         cedula,
         body.nombres.trim(),
@@ -243,6 +274,7 @@ export async function createProfesorHandler(request: FastifyRequest, reply: Fast
         pnfSagaId,
         pnfNombre,
         body.tipo_contrato_id || null,
+        titulo.id,
         body.es_placeholder ? 1 : 0,
       ]
     );
@@ -306,11 +338,17 @@ export async function updateProfesorHandler(request: FastifyRequest, reply: Fast
         ? ''
         : body.pnf_nombre?.trim() ||
           (pnfSagaId !== current.pnf_saga_id ? await resolvePnfNombre(Number(pnfSagaId) || null) : current.pnf_nombre);
+    const titulo = body.titulo_id !== undefined
+      ? await validarTituloId(body.titulo_id)
+      : { ok: true, id: current.titulo_id ?? null, message: undefined };
+    if (!titulo.ok) {
+      return reply.status(400).send({ success: false, message: titulo.message });
+    }
 
     await query(
       `UPDATE profesores SET
         cedula = ?, nombres = ?, apellidos = ?, nacionalidad = ?, sexo = ?,
-        email = ?, telefono = ?, pnf_saga_id = ?, pnf_nombre = ?, tipo_contrato_id = ?, es_placeholder = ?
+        email = ?, telefono = ?, pnf_saga_id = ?, pnf_nombre = ?, tipo_contrato_id = ?, titulo_id = ?, es_placeholder = ?
        WHERE id = ?`,
       [
         cedula,
@@ -323,6 +361,7 @@ export async function updateProfesorHandler(request: FastifyRequest, reply: Fast
         pnfSagaId,
         pnfNombre,
         body.tipo_contrato_id !== undefined ? body.tipo_contrato_id : current.tipo_contrato_id,
+        titulo.id,
         body.es_placeholder !== undefined ? (body.es_placeholder ? 1 : 0) : current.es_placeholder,
         id,
       ]
@@ -649,6 +688,133 @@ export async function getPerfilMateriasProfesorHandler(request: FastifyRequest, 
   } catch (error: any) {
     request.log.error(error);
     return reply.status(500).send({ success: false, message: 'Error obteniendo las materias del perfil.' });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// TÍTULOS ACADÉMICOS DEL PROFESOR
+// ---------------------------------------------------------------------------
+
+const esDuplicado = (error: any): boolean =>
+  error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062;
+
+export async function listTitulosAcademicosHandler(request: FastifyRequest, reply: FastifyReply) {
+  const { incluir_inactivos } = request.query as { incluir_inactivos?: string };
+
+  try {
+    let sql = 'SELECT * FROM titulos_academicos';
+    if (incluir_inactivos !== '1' && incluir_inactivos !== 'true') {
+      sql += ' WHERE activo = 1';
+    }
+    sql += ' ORDER BY nombre ASC';
+    const titulos = await query(sql);
+    return reply.send({ success: true, data: titulos });
+  } catch (error: any) {
+    request.log.error(error);
+    return reply.status(500).send({ success: false, message: 'Error listando títulos académicos.' });
+  }
+}
+
+export async function createTituloAcademicoHandler(request: FastifyRequest, reply: FastifyReply) {
+  const body = request.body as TituloAcademicoBody;
+  const nombre = body.nombre?.trim() || '';
+  const abreviatura = body.abreviatura?.trim() || '';
+
+  if (!nombre || !abreviatura) {
+    return reply.status(400).send({ success: false, message: 'El nombre completo y la abreviatura son obligatorios.' });
+  }
+  if (nombre.length > 100 || abreviatura.length > 20) {
+    return reply.status(400).send({ success: false, message: 'El nombre o la abreviatura exceden la longitud permitida.' });
+  }
+
+  try {
+    const insert: any = await query(
+      'INSERT INTO titulos_academicos (nombre, abreviatura) VALUES (?, ?)',
+      [nombre, abreviatura]
+    );
+    return reply.status(201).send({
+      success: true,
+      message: 'Título académico creado exitosamente.',
+      data: { id: insert.insertId },
+    });
+  } catch (error: any) {
+    request.log.error(error);
+    if (esDuplicado(error)) {
+      return reply.status(400).send({ success: false, message: `Ya existe un título llamado "${nombre}".` });
+    }
+    return reply.status(500).send({ success: false, message: 'Error creando título académico.' });
+  }
+}
+
+export async function updateTituloAcademicoHandler(request: FastifyRequest, reply: FastifyReply) {
+  const { id } = request.params as { id: string };
+  const body = request.body as TituloAcademicoBody;
+
+  try {
+    const rows = await query<any[]>('SELECT * FROM titulos_academicos WHERE id = ? LIMIT 1', [id]);
+    if (rows.length === 0) {
+      return reply.status(404).send({ success: false, message: 'Título académico no encontrado.' });
+    }
+    const current = rows[0];
+    const nombre = body.nombre !== undefined ? body.nombre.trim() : current.nombre;
+    const abreviatura = body.abreviatura !== undefined ? body.abreviatura.trim() : current.abreviatura;
+
+    if (!nombre || !abreviatura) {
+      return reply.status(400).send({ success: false, message: 'El nombre completo y la abreviatura son obligatorios.' });
+    }
+    if (nombre.length > 100 || abreviatura.length > 20) {
+      return reply.status(400).send({ success: false, message: 'El nombre o la abreviatura exceden la longitud permitida.' });
+    }
+
+    await query('UPDATE titulos_academicos SET nombre = ?, abreviatura = ?, activo = ? WHERE id = ?', [
+      nombre,
+      abreviatura,
+      body.activo !== undefined ? (body.activo ? 1 : 0) : current.activo,
+      id,
+    ]);
+
+    return reply.send({ success: true, message: 'Título académico actualizado exitosamente.' });
+  } catch (error: any) {
+    request.log.error(error);
+    if (esDuplicado(error)) {
+      return reply.status(400).send({ success: false, message: 'Ya existe otro título con ese nombre.' });
+    }
+    return reply.status(500).send({ success: false, message: 'Error actualizando título académico.' });
+  }
+}
+
+export async function deleteTituloAcademicoHandler(request: FastifyRequest, reply: FastifyReply) {
+  const { id } = request.params as { id: string };
+
+  try {
+    const rows = await query<any[]>('SELECT id, nombre, activo FROM titulos_academicos WHERE id = ? LIMIT 1', [id]);
+    if (rows.length === 0) {
+      return reply.status(404).send({ success: false, message: 'Título académico no encontrado.' });
+    }
+
+    const usage = await query<any[]>('SELECT COUNT(*) AS total FROM profesores WHERE titulo_id = ?', [id]);
+    const total = Number(usage[0]?.total || 0);
+
+    // Borrado seguro: si hay profesores usándolo, solo se desactiva para no
+    // desasignar información histórica; desaparece del selector de nuevos usos.
+    if (total > 0) {
+      await query('UPDATE titulos_academicos SET activo = 0 WHERE id = ?', [id]);
+      return reply.send({
+        success: true,
+        message: `El título "${rows[0].nombre}" está asignado a ${total} profesor(es); fue desactivado en lugar de eliminarse.`,
+        data: { eliminado: false, desactivado: true },
+      });
+    }
+
+    await query('DELETE FROM titulos_academicos WHERE id = ?', [id]);
+    return reply.send({
+      success: true,
+      message: `Título "${rows[0].nombre}" eliminado.`,
+      data: { eliminado: true, desactivado: false },
+    });
+  } catch (error: any) {
+    request.log.error(error);
+    return reply.status(500).send({ success: false, message: 'Error eliminando título académico.' });
   }
 }
 

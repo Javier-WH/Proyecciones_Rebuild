@@ -7,6 +7,7 @@ import { getEncabezado, saveEncabezado } from '../utils/plantillas.js';
 import { MateriaAsignableRow, labelLapso } from './AgregarMateriaModal.js';
 import { X, FileSpreadsheet, Printer, Users, AlertTriangle } from 'lucide-react';
 import { useModalUx } from '../hooks/useModalUx.js';
+import { conTituloProfesor } from '../utils/profesorNombre.js';
 
 // Filas de carga necesarias para el reporte (subconjunto de CargaRow)
 export type ReporteRow = MateriaAsignableRow & {
@@ -210,9 +211,12 @@ export const ReporteCargaModal: React.FC<ReporteCargaModalProps> = ({
     const lista = [...grupos.entries()]
       .map(([id, items]) => {
         const prof = profMap.get(id);
-        const nombre = (
+        const nombreBase =
           (prof ? `${prof.apellidos} ${prof.nombres}` : `${items[0].prof_apellidos ?? ''} ${items[0].prof_nombres ?? ''}`)
-            .trim() || `Docente #${id}`
+            .trim() || `Docente #${id}`;
+        const nombre = conTituloProfesor(
+          nombreBase,
+          prof?.titulo_abreviatura ?? items[0].prof_titulo_abreviatura
         ).toUpperCase();
         const cedula = parseInt(prof?.cedula ?? items[0].prof_cedula ?? '', 10) || Number.MAX_SAFE_INTEGER;
         const dedicacion = prof?.tipo_contrato_nombre ?? items[0].contrato_nombre ?? '';
@@ -290,9 +294,12 @@ export const ReporteCargaModal: React.FC<ReporteCargaModalProps> = ({
     const lista = [...grupos.entries()]
       .map(([id, items]) => {
         const prof = profMap.get(id);
-        const nombre = (
+        const nombreBase =
           (prof ? `${prof.apellidos} ${prof.nombres}` : `${items[0].prof_apellidos ?? ''} ${items[0].prof_nombres ?? ''}`)
-            .trim() || `Docente #${id}`
+            .trim() || `Docente #${id}`;
+        const nombre = conTituloProfesor(
+          nombreBase,
+          prof?.titulo_abreviatura ?? items[0].prof_titulo_abreviatura
         ).toUpperCase();
         const cedula = parseInt(prof?.cedula ?? items[0].prof_cedula ?? '', 10) || Number.MAX_SAFE_INTEGER;
         const dedicacion = prof?.tipo_contrato_nombre ?? items[0].contrato_nombre ?? '';

@@ -70,6 +70,7 @@ const ENTRY_SELECT = `
          e.seccion_id, s.nombre AS seccion_nombre, s.turno_saga_id, s.turno_nombre,
          e.profesor_id, pf.nombres AS prof_nombres, pf.apellidos AS prof_apellidos,
          pf.pnf_saga_id AS prof_pnf_saga_id,
+         ta.nombre AS prof_titulo_nombre, ta.abreviatura AS prof_titulo_abreviatura,
          e.dia_semana, e.bloque_id, e.aula_id,
          a.codigo AS aula_codigo, a.nombre AS aula_nombre,
          b.orden AS bloque_orden, b.hora_inicio, b.hora_fin, b.es_receso, b.turno_id,
@@ -78,6 +79,7 @@ const ENTRY_SELECT = `
   JOIN proyeccion_materias m ON m.id = e.materia_id
   JOIN proyeccion_secciones s ON s.id = e.seccion_id
   LEFT JOIN profesores pf ON pf.id = e.profesor_id
+  LEFT JOIN titulos_academicos ta ON ta.id = pf.titulo_id
   JOIN aulas a ON a.id = e.aula_id
   JOIN turno_bloques b ON b.id = e.bloque_id
   JOIN turnos t ON t.id = b.turno_id

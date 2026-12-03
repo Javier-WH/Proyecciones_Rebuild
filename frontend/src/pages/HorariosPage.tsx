@@ -11,6 +11,7 @@ import { ReporteHorarioModal } from './ReporteHorarioModal.js';
 import { AulasLibresModal } from './AulasLibresModal.js';
 import { NAV_EVENT, NavHorarios, tomarNavPendiente } from './navBus.js';
 import { useSyncPoll } from '../hooks/useSyncPoll.js';
+import { conTituloProfesor } from '../utils/profesorNombre.js';
 import { ConfirmModal } from './ConfirmModal.js';
 import { ProfesorModal, Profesor } from './ProfesorModal.js';
 import {
@@ -85,6 +86,7 @@ interface ProfesorLite {
   nombres: string;
   apellidos: string;
   pnf_saga_id: number | null;
+  titulo_abreviatura?: string | null;
 }
 
 interface Violacion {
@@ -318,7 +320,10 @@ export const HorariosPage: React.FC<HorariosPageProps> = ({ subTab, onSubTabChan
     );
     const profDe = (e: HorarioEntry) =>
       e.profesor_id
-        ? `${e.prof_apellidos ?? ''}, ${e.prof_nombres ?? ''}`.replace(/^,\s*/, '')
+        ? conTituloProfesor(
+            `${e.prof_apellidos ?? ''}, ${e.prof_nombres ?? ''}`.replace(/^,\s*/, ''),
+            e.prof_titulo_abreviatura
+          )
         : 'sin profesor asignado';
     const cuando = (e: HorarioEntry) =>
       `el ${DIAS_NOMBRES[e.dia_semana]} ${fmtHoraCfg(e.hora_inicio, usa12)}–${fmtHoraCfg(e.hora_fin, usa12)}`;
@@ -678,7 +683,10 @@ export const HorariosPage: React.FC<HorariosPageProps> = ({ subTab, onSubTabChan
         }
         if (o.profesor_id && o.profesor_id === e.profesor_id) {
           choca = true;
-          const prof = `${o.prof_apellidos ?? ''}, ${o.prof_nombres ?? ''}`.replace(/^,\s*/, '');
+          const prof = conTituloProfesor(
+            `${o.prof_apellidos ?? ''}, ${o.prof_nombres ?? ''}`.replace(/^,\s*/, ''),
+            o.prof_titulo_abreviatura
+          );
           add(e.id, `Posible conflicto de profesor: ${prof} también da ${quien}, el ${donde}.`);
           add(o.id, `Posible conflicto de profesor: ${prof} también da '${e.materia_nombre}' ` +
             `de la sección ${e.seccion_nombre}, semestre ${lapso.n}, el ${donde}.`);
@@ -1673,11 +1681,13 @@ const ProfesorSearchSelect: React.FC<{
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const sel = profesores.find((p) => p.id === value);
+  const nombreVisible = (p: ProfesorLite) =>
+    conTituloProfesor(`${p.apellidos}, ${p.nombres}`, p.titulo_abreviatura).toUpperCase();
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
     if (!t) return profesores;
     return profesores.filter((p) =>
-      `${p.apellidos} ${p.nombres}`.toLowerCase().includes(t)
+      `${p.titulo_abreviatura ?? ''} ${p.apellidos} ${p.nombres}`.toLowerCase().includes(t)
     );
   }, [profesores, q]);
 
@@ -1685,7 +1695,7 @@ const ProfesorSearchSelect: React.FC<{
     <div className="relative w-[280px]">
       <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
       <input
-        value={open ? q : sel ? `${sel.apellidos}, ${sel.nombres}`.toUpperCase() : ''}
+        value={open ? q : sel ? nombreVisible(sel) : ''}
         onFocus={() => {
           setOpen(true);
           setQ('');
@@ -1739,7 +1749,7 @@ const ProfesorSearchSelect: React.FC<{
                     : 'text-slate-200 hover:bg-slate-800'
                 }`}
               >
-                {`${p.apellidos}, ${p.nombres}`.toUpperCase()}
+                {nombreVisible(p)}
               </button>
             ))}
           </div>

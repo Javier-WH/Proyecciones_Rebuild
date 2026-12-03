@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext.js';
 import { ProfesorAvatar } from './ProfesorAvatar.js';
 import { Perfil } from './PerfilesModal.js';
 import { DisponibilidadProfesorModal } from './DisponibilidadProfesorModal.js';
+import { TituloProfesorField } from './TituloProfesorField.js';
 import { ConfirmModal } from './ConfirmModal.js';
 import { InputBusqueda } from './InputBusqueda.js';
 import { useModalUx } from '../hooks/useModalUx.js';
@@ -34,6 +35,9 @@ export interface Profesor {
   tipo_contrato_id: number | null;
   tipo_contrato_nombre?: string | null;
   tipo_contrato_horas?: number | null;
+  titulo_id: number | null;
+  titulo_nombre?: string | null;
+  titulo_abreviatura?: string | null;
   foto_url: string | null;
   origen: 'SAGA' | 'LOCAL';
   es_placeholder: number;
@@ -78,6 +82,7 @@ export const ProfesorModal: React.FC<ProfesorModalProps> = ({ isOpen, onClose, o
   const [telefono, setTelefono] = useState('');
   const [pnfSagaId, setPnfSagaId] = useState<number | ''>('');
   const [tipoContratoId, setTipoContratoId] = useState<number | ''>('');
+  const [tituloId, setTituloId] = useState<number | ''>('');
   const [esPlaceholder, setEsPlaceholder] = useState(false);
 
   const [pnfList, setPnfList] = useState<PNF[]>([]);
@@ -111,6 +116,7 @@ export const ProfesorModal: React.FC<ProfesorModalProps> = ({ isOpen, onClose, o
     // el PNF del coordinador cuando tiene uno
     setPnfSagaId(profesor?.pnf_saga_id ?? pnfPropio ?? '');
     setTipoContratoId(profesor?.tipo_contrato_id || '');
+    setTituloId(profesor?.titulo_id || '');
     setEsPlaceholder(!!profesor?.es_placeholder);
     setFotoPreview(profesor?.foto_url || null);
     setFotoDataUrl(null);
@@ -156,6 +162,7 @@ export const ProfesorModal: React.FC<ProfesorModalProps> = ({ isOpen, onClose, o
       telefono !== (profesor?.telefono || '') ||
       pnfSagaId !== (profesor?.pnf_saga_id ?? pnfPropio ?? '') ||
       tipoContratoId !== (profesor?.tipo_contrato_id || '') ||
+      tituloId !== (profesor?.titulo_id || '') ||
       esPlaceholder !== !!profesor?.es_placeholder
     ) {
       return true;
@@ -166,7 +173,7 @@ export const ProfesorModal: React.FC<ProfesorModalProps> = ({ isOpen, onClose, o
     return false;
   }, [
     profesor, pnfPropio, nombres, apellidos, nacionalidad, cedula, sexo, email, telefono,
-    pnfSagaId, tipoContratoId, esPlaceholder, fotoDataUrl, eliminarFoto, perfilIdsSel, perfilIdsInicial,
+    pnfSagaId, tipoContratoId, tituloId, esPlaceholder, fotoDataUrl, eliminarFoto, perfilIdsSel, perfilIdsInicial,
   ]);
 
   const pedirCerrar = () => (dirty ? setConfirmCerrar(true) : onClose());
@@ -216,6 +223,7 @@ export const ProfesorModal: React.FC<ProfesorModalProps> = ({ isOpen, onClose, o
       pnf_saga_id: pnfSagaId === '' ? null : Number(pnfSagaId),
       pnf_nombre: pnfSagaId === '' ? '' : pnfObj?.programa || profesor?.pnf_nombre || '',
       tipo_contrato_id: tipoContratoId === '' ? null : Number(tipoContratoId),
+      titulo_id: tituloId === '' ? null : Number(tituloId),
       es_placeholder: esPlaceholder,
     };
 
@@ -438,6 +446,9 @@ export const ProfesorModal: React.FC<ProfesorModalProps> = ({ isOpen, onClose, o
                 className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-white text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
               />
             </div>
+
+            <TituloProfesorField value={tituloId} onChange={setTituloId} />
+
             <div className="sm:col-span-2">
               <label className="block font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">Email</label>
               <input

@@ -88,9 +88,11 @@ export async function cargaDocenteHandler(request: FastifyRequest, reply: Fastif
         `SELECT a.id, a.materia_id, a.seccion_id, a.trimestre, a.profesor_id,
                 pf.nombres, pf.apellidos, pf.cedula, pf.nacionalidad, pf.sexo, pf.foto_url, pf.activo,
                 pf.pnf_saga_id AS prof_pnf_saga_id,
+                ta.nombre AS titulo_nombre, ta.abreviatura AS titulo_abreviatura,
                 tc.nombre AS contrato_nombre, tc.horas_semanales AS contrato_horas
          FROM proyeccion_asignaciones a
          JOIN profesores pf ON pf.id = a.profesor_id
+         LEFT JOIN titulos_academicos ta ON ta.id = pf.titulo_id
          LEFT JOIN tipos_contrato tc ON tc.id = pf.tipo_contrato_id
          WHERE a.proyeccion_id IN (${placeholders})`,
         proyIds
@@ -132,6 +134,8 @@ export async function cargaDocenteHandler(request: FastifyRequest, reply: Fastif
           prof_foto_url: asig?.foto_url ?? null,
           prof_activo: asig?.activo ?? null,
           prof_pnf_saga_id: asig?.prof_pnf_saga_id ?? null,
+          prof_titulo_nombre: asig?.titulo_nombre ?? null,
+          prof_titulo_abreviatura: asig?.titulo_abreviatura ?? null,
           contrato_nombre: asig?.contrato_nombre ?? null,
           contrato_horas: asig?.contrato_horas ?? null,
         });

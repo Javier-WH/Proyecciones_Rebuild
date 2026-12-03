@@ -5,6 +5,7 @@ import { ProfesorAvatar } from './ProfesorAvatar.js';
 import { X, AlertCircle, Plus, CheckCircle2, UserX, Layers, Star, GraduationCap, Repeat } from 'lucide-react';
 import { InputBusqueda } from './InputBusqueda.js';
 import { useModalUx } from '../hooks/useModalUx.js';
+import { conTituloProfesor } from '../utils/profesorNombre.js';
 
 // Misma forma de fila que usa la página de carga docente
 export interface MateriaAsignableRow {
@@ -27,6 +28,8 @@ export interface MateriaAsignableRow {
   profesor_id: number | null;
   prof_nombres: string | null;
   prof_apellidos: string | null;
+  prof_titulo_nombre?: string | null;
+  prof_titulo_abreviatura?: string | null;
   prof_cedula?: string | null;
 }
 
@@ -513,7 +516,7 @@ export const AgregarMateriaModal: React.FC<AgregarMateriaModalProps> = ({
                     )}
                     {esDeOtro && (
                       <div className="text-[10px] text-amber-400/90 mt-0.5">
-                        Asignada a {r.prof_apellidos}, {r.prof_nombres}
+                        Asignada a {conTituloProfesor(`${r.prof_apellidos}, ${r.prof_nombres}`, r.prof_titulo_abreviatura)}
                       </div>
                     )}
                   </div>

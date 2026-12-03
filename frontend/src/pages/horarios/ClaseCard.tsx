@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePnfColors } from '../../context/PnfColorContext.js';
 import { HorarioEntry, ErrorClase, colorMateria, fmtHoraCfg, pnfLabel } from './types.js';
+import { conTituloProfesor } from '../../utils/profesorNombre.js';
 import { User, MapPin, Clock, AlertTriangle, AlertOctagon, GraduationCap } from 'lucide-react';
 
 // Tarjeta de una clase agendada, común a las vistas por sección, aula y
@@ -30,7 +31,10 @@ export const ClaseCard: React.FC<{
   const pnfNombre = catalogo.find((c) => c.id === entry.pnf_saga_id)?.nombre;
 
   const profesor = entry.profesor_id
-    ? `${entry.prof_nombres ?? ''} ${entry.prof_apellidos ?? ''}`.trim()
+    ? conTituloProfesor(
+        `${entry.prof_nombres ?? ''} ${entry.prof_apellidos ?? ''}`.trim(),
+        entry.prof_titulo_abreviatura
+      )
     : 'Sin profesor';
   const aula = entry.aula_nombre || entry.aula_codigo;
   const hora = `${fmtHoraCfg(entry.hora_inicio, usa12h)}–${fmtHoraCfg(fin ?? entry.hora_fin, usa12h)}`;
@@ -285,7 +289,10 @@ const DetalleItem: React.FC<{ it: ItemDividido; ocultarAula?: boolean; ocultarPr
   const { catalogo } = usePnfColors();
   const pnfNombre = catalogo.find((c) => c.id === e.pnf_saga_id)?.nombre;
   const profesor = e.profesor_id
-    ? `${e.prof_nombres ?? ''} ${e.prof_apellidos ?? ''}`.trim()
+    ? conTituloProfesor(
+        `${e.prof_nombres ?? ''} ${e.prof_apellidos ?? ''}`.trim(),
+        e.prof_titulo_abreviatura
+      )
     : 'Sin profesor';
   const aula = e.aula_nombre || e.aula_codigo;
   const trayecto = e.trayecto_nombre

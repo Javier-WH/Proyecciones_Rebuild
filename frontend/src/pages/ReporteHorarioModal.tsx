@@ -17,6 +17,7 @@ import { usePnfColors } from '../context/PnfColorContext.js';
 import { imprimirHtml } from '../utils/print.js';
 import { logoDataUri, logoBase64 } from '../utils/logo.js';
 import { getEncabezado, saveEncabezado } from '../utils/plantillas.js';
+import { conTituloProfesor } from '../utils/profesorNombre.js';
 import { MateriaAsignableRow, labelLapso } from './AgregarMateriaModal.js';
 import { InputBusqueda } from './InputBusqueda.js';
 import {
@@ -184,7 +185,12 @@ const crearNombradorHojas = () => {
 };
 
 const nomProf = (e: HorarioEntry): string =>
-  e.prof_apellidos ? `${e.prof_apellidos} ${e.prof_nombres ?? ''}`.trim() : 'Sin profesor';
+  e.prof_apellidos
+    ? conTituloProfesor(
+        `${e.prof_apellidos} ${e.prof_nombres ?? ''}`.trim(),
+        e.prof_titulo_abreviatura
+      )
+    : 'Sin profesor';
 
 const normNombre = (s: string): string =>
   s
@@ -365,7 +371,11 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
       for (const r of rowsL) {
         if (r.profesor_id != null && !profMap.has(r.profesor_id)) {
           profMap.set(r.profesor_id, {
-            nombre: `${r.prof_apellidos ?? ''} ${r.prof_nombres ?? ''}`.trim() || 'Sin nombre',
+            nombre:
+              conTituloProfesor(
+                `${r.prof_apellidos ?? ''} ${r.prof_nombres ?? ''}`.trim(),
+                r.prof_titulo_abreviatura
+              ) || 'Sin nombre',
             cedula: r.prof_cedula ?? null,
           });
         }

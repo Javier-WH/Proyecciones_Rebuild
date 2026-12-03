@@ -38,6 +38,7 @@ import {
 } from './types.js';
 import { Archive, Clock, Coffee, GripVertical, Layers, UserX, X } from 'lucide-react';
 import { ConfirmModal } from '../ConfirmModal.js';
+import { conTituloProfesor } from '../../utils/profesorNombre.js';
 
 interface DragData {
   tipo: 'pendiente' | 'entry' | 'grupo' | 'grupo-pendiente';
@@ -444,7 +445,12 @@ export const SeccionGrid: React.FC<SeccionGridProps> = ({
     const src =
       materias.find((x) => x.profesor_id === profePeek) ??
       entries.find((x) => x.profesor_id === profePeek);
-    return src ? `${src.prof_apellidos ?? ''} ${src.prof_nombres ?? ''}`.trim() : '';
+    return src
+      ? conTituloProfesor(
+          `${src.prof_apellidos ?? ''} ${src.prof_nombres ?? ''}`.trim(),
+          src.prof_titulo_abreviatura
+        )
+      : '';
   }, [profePeek, materias, entries]);
 
   // Ctrl+hover sobre celda vacía: aulas libres en TODOS los tramos que
@@ -1155,7 +1161,10 @@ export const SeccionGrid: React.FC<SeccionGridProps> = ({
                 <div className="text-sm font-bold text-white">{menuEntry.materia_nombre}</div>
                 <div className="text-[11px] text-slate-400">
                   {menuEntry.prof_apellidos
-                    ? `${menuEntry.prof_apellidos}, ${menuEntry.prof_nombres}`
+                    ? conTituloProfesor(
+                        `${menuEntry.prof_apellidos}, ${menuEntry.prof_nombres}`,
+                        menuEntry.prof_titulo_abreviatura
+                      )
                     : 'Sin profesor asignado'}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">
@@ -1351,7 +1360,10 @@ const PendienteChip: React.FC<{
   const sinProfesor = !p.row.profesor_id;
   const usable = puedeEditar && restantes > 0;
   const subtitulo = p.row.prof_apellidos
-    ? `${p.row.prof_apellidos} ${p.row.prof_nombres ?? ''}`.trim()
+    ? conTituloProfesor(
+        `${p.row.prof_apellidos} ${p.row.prof_nombres ?? ''}`.trim(),
+        p.row.prof_titulo_abreviatura
+      )
     : 'Sin profesor';
   const dataSingle: DragData = {
     tipo: 'pendiente',
@@ -1438,9 +1450,7 @@ const PendienteChip: React.FC<{
                 <UserX className="w-2.5 h-2.5" /> Sin profesor
               </span>
             ) : (
-              <span className="truncate">
-                {p.row.prof_apellidos} {p.row.prof_nombres}
-              </span>
+              <span className="truncate">{subtitulo}</span>
             )}
             <span
               className={`font-bold ${restantes > 0 ? 'text-amber-300' : 'text-red-300'}`}

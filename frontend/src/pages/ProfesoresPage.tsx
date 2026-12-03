@@ -8,6 +8,7 @@ import { ProfesorAvatar } from './ProfesorAvatar.js';
 import { DisponibilidadProfesorModal } from './DisponibilidadProfesorModal.js';
 import { ConfirmModal } from './ConfirmModal.js';
 import { InputBusqueda } from './InputBusqueda.js';
+import { conTituloProfesor } from '../utils/profesorNombre.js';
 import {
   Users,
   Plus,
@@ -268,7 +269,7 @@ export const ProfesoresPage: React.FC = () => {
                       <ProfesorAvatar fotoUrl={p.foto_url} sexo={p.sexo} nombres={p.nombres} apellidos={p.apellidos} esPlaceholder={!!p.es_placeholder} />
                       <div className="min-w-0">
                         <div className="font-semibold text-white text-sm truncate flex items-center gap-1.5">
-                          {p.apellidos}, {p.nombres}
+                          {conTituloProfesor(`${p.apellidos}, ${p.nombres}`, p.titulo_abreviatura)}
                           {!!p.es_placeholder && (
                             <span
                               title="Profesor sustituto (placeholder)"

@@ -13,6 +13,10 @@ import {
   updateTipoContratoHandler,
   deleteTipoContratoHandler,
   syncTiposContratoHandler,
+  listTitulosAcademicosHandler,
+  createTituloAcademicoHandler,
+  updateTituloAcademicoHandler,
+  deleteTituloAcademicoHandler,
   getPerfilesProfesorHandler,
   setPerfilesProfesorHandler,
   getPerfilMateriasProfesorHandler,
@@ -31,6 +35,12 @@ const ADMINS = ['SUPER_USUARIO', 'ADMINISTRADOR'] as const;
 const GESTORES = ADMINS;
 
 export async function profesoresRoutes(fastify: FastifyInstance) {
+  // Títulos académicos (catálogo global editable desde el modal de profesor)
+  fastify.get('/titulos', { preHandler: [authenticate] }, listTitulosAcademicosHandler);
+  fastify.post('/titulos', { preHandler: [authenticate, authorizeRoles(...ADMINS)] }, createTituloAcademicoHandler);
+  fastify.put('/titulos/:id', { preHandler: [authenticate, authorizeRoles(...ADMINS)] }, updateTituloAcademicoHandler);
+  fastify.delete('/titulos/:id', { preHandler: [authenticate, authorizeRoles(...ADMINS)] }, deleteTituloAcademicoHandler);
+
   // Tipos de contrato (catálogo editable sincronizado con SAGA)
   fastify.get('/tipos-contrato', { preHandler: [authenticate] }, listTiposContratoHandler);
   fastify.post('/tipos-contrato', { preHandler: [authenticate, authorizeRoles(...ADMINS)] }, createTipoContratoHandler);
