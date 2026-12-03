@@ -70,7 +70,13 @@ interface HojaRep {
   spans: Map<string, number>; // 'filaIdx:diaIdx' → alto del bloque fusionado
   cubiertas: Set<string>; // celdas absorbidas por un span (no se dibujan)
   leyenda?: { trayecto: string; items: string[] }[]; // pie de hoja: materias asignadas por trayecto
+  nota?: string; // nota al pie del borde inferior de la página (secciones/profesores)
 }
+
+// Notas institucionales al pie de cada página impresa — las aulas no llevan.
+const NOTA_SECCION =
+  'NOTA: ESTE HORARIO PUEDE ESTAR SUJETO A CAMBIO EN FUNCIÓN DE LAS NECESIDADES INSTITUCIONALES';
+const NOTA_PROFESOR = `${NOTA_SECCION}, EN CASO DE SER ASI SE LE INFORMARÁ OPORTUNAMENTE`;
 
 // Firma de una celda para decidir si se fusiona con la de arriba: mismas
 // clases (materia + datos secundarios) = misma clase continuando.
@@ -523,6 +529,7 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
       dias,
       filas,
       ...fusionesDe(filas, dias.length),
+      nota: NOTA_SECCION,
     };
   };
 
@@ -651,6 +658,7 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
       filas,
       ...fusionesDe(filas, dias.length),
       leyenda,
+      ...(recurso === 'profesor' ? { nota: NOTA_PROFESOR } : {}),
     };
   };
 
@@ -828,6 +836,9 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
           fitToWidth: 1,
           fitToHeight: 1,
         } as ExcelJS.PageSetup;
+        // Nota institucional en el pie de cada página impresa (secciones y
+        // profesores; las aulas no la llevan). &C centra y &7 la reduce a 7pt.
+        if (h.nota) ws.headerFooter = { oddFooter: `&C&7${h.nota}` };
       }
 
       const buffer = await wb.xlsx.writeBuffer();
@@ -901,7 +912,10 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
           const itemsLey = h.leyenda.reduce((n, g) => n + g.items.length + 1, 0);
           altoContenido += Math.ceil(itemsLey / 3) * 8.5 + 8;
         }
-        const zoom = Math.max(0.5, Math.min(1, Math.floor((528 / altoContenido) * 100) / 100));
+        // Las hojas con nota al pie reservan ~14pt para que la tabla no se
+        // solape con ella; la nota va posicionada en el borde inferior.
+        const altoUtil = h.nota ? 514 : 528;
+        const zoom = Math.max(0.5, Math.min(1, Math.floor((altoUtil / altoContenido) * 100) / 100));
         const thDias = h.dias.map((d) => `<th>${escapeHtml(DIAS_NOMBRES[d])}</th>`).join('');
         const leyendaHtml =
           h.leyenda && h.leyenda.length > 0
@@ -916,8 +930,16 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
                 )
                 .join('')}</div>`
             : '';
-        return `<section class="hoja"${zoom < 1 ? ` style="zoom:${zoom}"` : ''}><img class="logo" src="${logo}" alt="">${encabezado}
-<table><thead><tr><th>Hora</th>${thDias}</tr></thead><tbody>${filas}</tbody></table>${leyendaHtml}</section>`;
+        // Altura mínima de la sección: en papel ocupa ~536pt (el alto
+        // imprimible de la carta horizontal con un pequeño margen de
+        // seguridad), así la nota absoluta en bottom:0 queda en el borde
+        // inferior de la página. Es min-height y no height: si el contenido
+        // real supera lo estimado la sección crece y la paginación natural lo
+        // lleva a otra página en vez de recortarlo silenciosamente.
+        const altoHoja = Math.round(536 / zoom);
+        const notaHtml = h.nota ? `<div class="nota">${escapeHtml(h.nota)}</div>` : '';
+        return `<section class="hoja" style="min-height:${altoHoja}pt;${zoom < 1 ? `zoom:${zoom};` : ''}"><img class="logo" src="${logo}" alt="">${encabezado}
+<table><thead><tr><th>Hora</th>${thDias}</tr></thead><tbody>${filas}</tbody></table>${leyendaHtml}${notaHtml}</section>`;
       })
       .join('\n');
 
@@ -944,6 +966,7 @@ td.clase { vertical-align: middle; }
 .lgrupo { break-inside: avoid; margin-bottom: 3px; }
 .ltray { font-weight: bold; color: #444; }
 .litem { padding-left: 6px; line-height: 1.25; }
+.nota { position: absolute; bottom: 0; left: 0; right: 0; text-align: center; font-size: 7pt; font-style: italic; color: #444; }
 </style></head><body>${seccionesHtml}</body></html>`;
 
     imprimirHtml(html);
