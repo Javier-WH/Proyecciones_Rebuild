@@ -692,7 +692,7 @@ export const ReporteHorarioModal: React.FC<ReporteHorarioModalProps> = ({
       for (const p of g.profesores) {
         if (selProf.has(`${lk}:${p.id}`))
           out.push(
-            hojaAgenda(lk, 'profesor', p.id, `PROF. ${p.nombre.toUpperCase()}`, `${p.nombre} ${g.label}`, {
+            hojaAgenda(lk, 'profesor', p.id, p.nombre.toUpperCase(), `${p.nombre} ${g.label}`, {
               PROFESOR: p.nombre.toUpperCase(),
             })
           );
